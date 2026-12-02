@@ -114,7 +114,7 @@ and allowed origins (`FRONTEND_ORIGIN`, `CORS_ALLOWED_ORIGINS`, `MULTICA_APP_URL
 `LOCAL_UPLOAD_DIR`, `REDIS_URL`, `MULTICA_TRUSTED_PROXIES`, `RATE_LIMIT_TRUSTED_PROXIES`,
 `APP_ENV`, `COOKIE_DOMAIN` (empty), `MULTICA_DEV_VERIFICATION_CODE` (empty), `DO_NOT_TRACK` and
 `ANALYTICS_DISABLED` (telemetry off), `MULTICA_CLOUD_URL` (empty: no managed-cloud features),
-`HOME`, `TMPDIR`, `COLLAB_INTERNAL_URL`, and the generated secrets (see below). The log names any of these found
+`HOME`, `TMPDIR`, `COLLAB_INTERNAL_URL`, `COLLAB_CALLBACK_ADDR`, and the generated secrets (see below). The log names any of these found
 in `env.sh` as ignored.
 
 Everything else from upstream's [`.env.example`](https://github.com/multica-ai/multica/blob/main/.env.example)
@@ -122,14 +122,13 @@ can be set in `env.sh`: sign-up controls, Google sign-in, the GitHub App, Slack 
 DingTalk / WeCom bots (each enabled by its `MULTICA_*_SECRET_KEY`, a base64-encoded 32-byte key:
 `openssl rand -base64 32`), the server-side LLM helpers.
 
-**Docs** (workspace wiki pages with version history, comments, and `multica doc` for agents) are
-still behind upstream's feature flag: `FF_DOCS_V1="true"` turns them on. Upstream calls them still
-in testing; turning the flag off again keeps the docs in the database but hides them. With Docs on,
-people and agents edit a doc together in real time through the bundled collab service (its shared
-`COLLAB_SECRET` is generated; open docs live in its memory and are stored through the server a few
-seconds after the last change and on shutdown). `FF_ISSUE_DESCRIPTION_LIVE="true"` additionally
-makes issue descriptions live-editable. Other upstream `FF_*` flags (`.env.example`) can be set the
-same way.
+**Docs** (workspace wiki pages with version history, comments, and `multica doc` for agents) are on
+for everyone. People and agents edit a doc together in real time through the bundled collab service
+(its shared `COLLAB_SECRET` is generated; open docs live in its memory and are stored through the
+server a few seconds after the last change and on shutdown). `FF_ISSUE_DESCRIPTION_LIVE="true"`
+additionally makes issue descriptions live-editable. Other upstream `FF_*` flags (`.env.example`)
+can be set the same way. `ACCESS_ALLOWED_EMAILS` (exact addresses or `*@domain`) limits who may
+sign in or use the API at all, including existing members, invited users and their tokens.
 
 **Self-hosted Forgejo / Gitea / GitLab** is off by default. `MULTICA_VCS_INTEGRATION_ENABLED="true"`
 turns it on; its encryption key is already generated. When on, a workspace owner or admin enters

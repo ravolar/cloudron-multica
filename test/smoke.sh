@@ -110,6 +110,7 @@ run_checks() {
     check "collab WebSocket path reaches the backend (/collab)" bash -c "c=\$(curl -s -o /dev/null -w '%{http_code}' -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -m 5 '${ORIGIN}/collab'); [ \"\$c\" != 404 ] && [ \"\$c\" != 502 ]"
     check "backend's internal collab endpoints not public" test "$(status "${ORIGIN}/internal/collab/docs/00000000-0000-0000-0000-000000000000")" = 404
     check "collab process does not get the backend's secrets" collab_env_clean
+    check "backend's collab callback listener on loopback only" app_exec bash -c 'grep -q "0100007F:1FA0 00000000:0000 0A" /proc/net/tcp && ! grep -hE ":1FA0 0+:0000 0A" /proc/net/tcp /proc/net/tcp6 | grep -v "0100007F:1FA0"'
     check "readiness/metrics endpoints not public" test "$(status "${ORIGIN}/readyz")" = 404
     check "web app on loopback only" app_exec bash -c 'grep -q "0100007F:0BB8 00000000:0000 0A" /proc/net/tcp'
     check "telemetry disabled" grep -q "DO_NOT_TRACK" <<<"${logs}"

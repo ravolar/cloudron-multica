@@ -51,7 +51,7 @@ RUN set -eux; \
     if find /app/code/collab/node_modules -name '*.node' | grep -q .; then \
         echo "collab ships native modules built for Alpine; they need a glibc build here"; exit 1; \
     fi; \
-    (cd /app/code/collab/apps/collab && COLLAB_SECRET=x MULTICA_API_URL=http://127.0.0.1:8080 \
+    (cd /app/code/collab/apps/collab && COLLAB_SECRET=x MULTICA_API_URL=http://127.0.0.1:8096 \
         node --import tsx -e "await import('./src/dom.ts'); \
           const { loadConfig } = await import('./src/config.ts'); \
           const { createDocumentCodec } = await import('@multica/views/editor/schema/codec'); \
