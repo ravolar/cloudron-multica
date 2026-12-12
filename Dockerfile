@@ -10,9 +10,9 @@
 #            (Node + tsx, pure JS), 8095; reached by editors only through the backend's /collab
 #   nginx    port 8000 (public): WebSockets and API paths to the backend, the rest to the web app
 
-FROM ghcr.io/multica-ai/multica-backend:v0.14.3@sha256:686227573a03c26172b35d9caedf4323fecc39e6ce43d8dfbfe2a007dd601f17 AS backend
-FROM ghcr.io/multica-ai/multica-web:v0.14.3@sha256:f08159c177e03af6f0fff74f580a03c602353af3d4cff55c54f8c9b255f567c2 AS web
-FROM ghcr.io/multica-ai/multica-collab:v0.14.3@sha256:c846cad6df8587bf4f1e0d67737184c750ba16b84571ea62553b86b0431b3cac AS collab
+FROM ghcr.io/multica-ai/multica-backend:v0.15.0@sha256:f22738e9cd6e813253e019a64897292acdbecd7702f144406c1541fdfb2eb7d3 AS backend
+FROM ghcr.io/multica-ai/multica-web:v0.15.0@sha256:5071add0f822e8eef4e7085bb96764cceb391779fd1e5264a6f0b923cbb30e7e AS web
+FROM ghcr.io/multica-ai/multica-collab:v0.15.0@sha256:a7499641d97db565695c0c85c736c672499aae1150fe17371f096ce92046220b AS collab
 
 FROM cloudron/node-base:24-20260920@sha256:d984683ec59bf2379130bf41cf3c2b6bc0453f327297d7183525cb05424e7b34
 
