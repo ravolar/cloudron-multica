@@ -92,10 +92,19 @@ ALLOWED_EMAIL_DOMAINS=""            # e.g. "example.com"
 # MULTICA_LARK_SECRET_KEY=""
 # MULTICA_DINGTALK_SECRET_KEY=""
 # MULTICA_WECOM_SECRET_KEY=""
-# GitHub App (pull request mirroring):
+# GitHub App (Settings -> Code -> Connect GitHub; pull request mirroring). Connect needs all six,
+# the private key included. The key is a multi-line .pem file, which this file cannot hold: put it
+# in /app/data/.secrets/github-app.pem (owned by root, mode 600) instead. App settings: Callback
+# URL https://<this app>/api/github/setup with "Request user authorization (OAuth) during
+# installation" on, Webhook URL https://<this app>/api/webhooks/github.
 # GITHUB_APP_SLUG=""
-# GITHUB_APP_ID=""
 # GITHUB_WEBHOOK_SECRET=""
+# GITHUB_APP_CLIENT_ID=""
+# GITHUB_APP_CLIENT_SECRET=""
+# GITHUB_APP_ID=""
+# Send logged-out visitors of Multica's own marketing pages (/, /pricing, /blog, ...) to another
+# address, e.g. your website or "/login". Sign-in, invitations and the app are not affected.
+# PUBLIC_SITE_REDIRECT="https://example.com"
 # Server-side LLM for small helpers such as chat titles (off unless set):
 # MULTICA_LLM_API_KEY=""
 # MULTICA_LLM_BASE_URL=""
@@ -180,6 +189,35 @@ for name in JWT_SECRET MULTICA_VCS_SECRET_KEY MULTICA_PLUGIN_SECRET_KEY COLLAB_S
     fi
     export "${name}=${value}"
 done
+
+# GitHub App private key (Settings -> Code -> Connect GitHub needs it since Multica 0.15). It is a
+# multi-line PEM block, which env.sh cannot hold, so it is read from a root-only file next to the
+# secrets and handed to the backend alone (backend.sh), never to the web app or collab.
+GITHUB_KEY=/app/data/.secrets/github-app.pem
+if [[ -L "${GITHUB_KEY}" ]] || [[ -e "${GITHUB_KEY}" && ! -f "${GITHUB_KEY}" ]]; then
+    echo "==> ERROR: ${GITHUB_KEY} is not a regular file. Refusing to start."
+    sleep 30
+    exit 1
+fi
+if [[ -f "${GITHUB_KEY}" ]]; then
+    case "$(stat -c %U:%a "${GITHUB_KEY}")" in
+        root:600|root:400) ;;
+        *)
+            echo "==> ERROR: ${GITHUB_KEY} must be owned by root and readable by root only. Fix it from the"
+            echo "    web terminal and restart:  chown root:root ${GITHUB_KEY} && chmod 600 ${GITHUB_KEY}"
+            sleep 30
+            exit 1 ;;
+    esac
+    if [[ $(stat -c %s "${GITHUB_KEY}") -gt 16384 ]] ||
+        ! openssl rsa -in "${GITHUB_KEY}" -passin pass: -check -noout >/dev/null 2>&1; then
+        echo "==> ERROR: ${GITHUB_KEY} is not an unencrypted RSA private key in PEM format. Use the .pem"
+        echo "    file from the GitHub App's settings (Private keys -> Generate a private key), unchanged."
+        sleep 30
+        exit 1
+    fi
+    install -o root -g cloudron -m 440 "${GITHUB_KEY}" /run/multica/github-app.pem
+    echo "==> GitHub App private key loaded from ${GITHUB_KEY}"
+fi
 
 # Platform-derived settings: recomputed on every start because addon credentials and the app's
 # domain can change.
@@ -271,6 +309,37 @@ fi
 printf 'set_real_ip_from %s;\n' "${proxy_ip}" > /run/multica/nginx-http.conf
 chmod 644 /run/multica/nginx-http.conf
 
+# PUBLIC_SITE_REDIRECT: logged-out visitors of the marketing pages go elsewhere. The pages are the
+# web app's (landing) routes, listed at build time (Dockerfile -> landing-routes.txt), plus their
+# zh/ko/ja variants; the web app itself sets the multica_logged_in cookie after sign-in. The value
+# ends up in the nginx config, so only plain URLs are accepted.
+: > /run/multica/nginx-server.conf
+redirect=$(env_value PUBLIC_SITE_REDIRECT)
+if [[ -n "${redirect}" ]]; then
+    landing=$(paste -sd'|' /app/pkg/landing-routes.txt)
+    first=${redirect#/}; first=${first%%/*}
+    url_re='^https?://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?(/[A-Za-z0-9._~%/-]*)?$'
+    path_re='^/[A-Za-z0-9._~%-][A-Za-z0-9._~%/-]*$'
+    if [[ ! "${redirect}" =~ ${url_re} && ! "${redirect}" =~ ${path_re} ]]; then
+        echo "==> WARNING: PUBLIC_SITE_REDIRECT must be an http(s):// URL or a path such as \"/login\"; ignoring it."
+    elif [[ "${redirect}" == /* && "|zh|ko|ja|${landing}|" == *"|${first}|"* ]]; then
+        echo "==> WARNING: PUBLIC_SITE_REDIRECT points at a marketing page itself (a redirect loop); ignoring it."
+    else
+        cat > /run/multica/nginx-server.conf <<EOF
+location ~ ^/(?:(?:zh|ko|ja)(?:/|\$))?(?:(?:${landing})(?:/.*)?)?\$ {
+    # A path stays relative: nginx would otherwise prefix its own (internal) address and port.
+    absolute_redirect off;
+    if (\$cookie_multica_logged_in = "") {
+        return 302 ${redirect};
+    }
+    proxy_pass http://web;
+}
+EOF
+        echo "==> Marketing pages redirect logged-out visitors to ${redirect}"
+    fi
+fi
+chmod 644 /run/multica/nginx-server.conf
+
 # Warnings only: read the values as text, without evaluating env.sh.
 for name in "${derived[@]}"; do
     if grep -qE "^${name}=" /app/data/env.sh; then
@@ -290,6 +359,17 @@ case "$(env_value ALLOW_SIGNUP)" in
     ""|false) ;;
     *) echo "==> NOTE: ALLOW_SIGNUP must be \"true\" or \"false\"; treating '$(env_value ALLOW_SIGNUP)' as \"false\"." ;;
 esac
+if [[ -n "$(env_value GITHUB_APP_PRIVATE_KEY)" ]]; then
+    if [[ -f "${GITHUB_KEY}" ]]; then
+        echo "==> NOTE: GITHUB_APP_PRIVATE_KEY in /app/data/env.sh is ignored: ${GITHUB_KEY} is used."
+    else
+        echo "==> NOTE: GITHUB_APP_PRIVATE_KEY in /app/data/env.sh cannot hold a PEM key (one line only);"
+        echo "    put the .pem file in ${GITHUB_KEY} instead (root-owned, mode 600)."
+    fi
+fi
+if [[ -n "$(env_value GITHUB_APP_SLUG)" && ( -z "$(env_value GITHUB_APP_ID)" || ! -f "${GITHUB_KEY}" ) ]]; then
+    echo "==> NOTE: Connect GitHub stays disabled until GITHUB_APP_ID is set and the key is in ${GITHUB_KEY}."
+fi
 if [[ -z "${CLOUDRON_MAIL_SMTP_SERVER:-}" ]]; then
     echo "==> WARNING: outbound email is disabled: sign-in codes are written to this log instead."
 fi

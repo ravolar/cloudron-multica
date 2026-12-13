@@ -73,8 +73,26 @@ COPY supervisor/ /etc/supervisor/conf.d/
 RUN chmod 0755 /app/pkg /app/pkg/start.sh /app/pkg/app-env.sh /app/pkg/backend.sh /app/pkg/web.sh /app/pkg/collab.sh \
     && chmod 0644 /app/pkg/nginx.conf /etc/supervisor/conf.d/*.conf
 
+# The web app's marketing pages (its "(landing)" route group), for PUBLIC_SITE_REDIRECT: taken from
+# the build so new pages upstream are covered without a package change.
+RUN set -eux; \
+    node -e "const m = require('/app/code/web/apps/web/.next/server/app-paths-manifest.json'); \
+      const s = new Set(Object.keys(m).map(k => k.match(/^\/\(landing\)\/([a-z0-9-]+)\//)).filter(Boolean).map(x => x[1])); \
+      console.log([...s].sort().join('\n'))" > /app/pkg/landing-routes.txt; \
+    grep -qx pricing /app/pkg/landing-routes.txt; grep -qx blog /app/pkg/landing-routes.txt; \
+    if grep -qvE '^[a-z0-9-]+$' /app/pkg/landing-routes.txt; then echo "unexpected landing route name"; exit 1; fi; \
+    if grep -qxE 'login|api|auth|invite|join|docs|onboarding|workspaces|uploads|ws' /app/pkg/landing-routes.txt; then \
+        echo "an app route is in the landing group"; exit 1; fi; \
+    chmod 0644 /app/pkg/landing-routes.txt; \
+    paste -sd' ' /app/pkg/landing-routes.txt
+
+# nginx config check, with and without the PUBLIC_SITE_REDIRECT block.
 RUN mkdir -p /run/multica/nginx \
     && echo 'set_real_ip_from 172.18.0.1;' > /run/multica/nginx-http.conf \
+    && : > /run/multica/nginx-server.conf \
+    && nginx -e stderr -t -c /app/pkg/nginx.conf \
+    && printf 'location ~ ^/(?:(?:zh|ko|ja)(?:/|$))?(?:(?:%s)(?:/.*)?)?$ {\n absolute_redirect off;\n if ($cookie_multica_logged_in = "") { return 302 https://example.com/x; }\n proxy_pass http://web;\n}\n' \
+        "$(paste -sd'|' /app/pkg/landing-routes.txt)" > /run/multica/nginx-server.conf \
     && nginx -e stderr -t -c /app/pkg/nginx.conf \
     && rm -rf /run/multica
 

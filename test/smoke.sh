@@ -38,12 +38,12 @@ app_exec() { docker exec "${ID}-app" "$@"; }
 web_env_clean() {
     local env
     env=$(docker exec -u cloudron "${ID}-app" bash -c 'tr "\0" "\n" < "/proc/$(pgrep -f "^next-server" | head -1)/environ"')
-    grep -q '^REMOTE_API_URL=' <<<"${env}" && ! grep -qE '^(JWT_SECRET|DATABASE_URL|SMTP_PASSWORD|MULTICA_[A-Z_]*SECRET_KEY|REDIS_URL)=' <<<"${env}"
+    grep -q '^REMOTE_API_URL=' <<<"${env}" && ! grep -qE '^(JWT_SECRET|DATABASE_URL|SMTP_PASSWORD|MULTICA_[A-Z_]*SECRET_KEY|REDIS_URL|GITHUB_APP_PRIVATE_KEY)=' <<<"${env}"
 }
 collab_env_clean() {
     local env
     env=$(docker exec -u cloudron "${ID}-app" bash -c 'tr "\0" "\n" < "/proc/$(pgrep -f "tsx src/index.ts" | head -1)/environ"')
-    grep -q '^COLLAB_SECRET=.\{32,\}' <<<"${env}" && ! grep -qE '^(JWT_SECRET|DATABASE_URL|SMTP_PASSWORD|MULTICA_[A-Z_]*SECRET_KEY|REDIS_URL)=' <<<"${env}"
+    grep -q '^COLLAB_SECRET=.\{32,\}' <<<"${env}" && ! grep -qE '^(JWT_SECRET|DATABASE_URL|SMTP_PASSWORD|MULTICA_[A-Z_]*SECRET_KEY|REDIS_URL|GITHUB_APP_PRIVATE_KEY)=' <<<"${env}"
 }
 status() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 
@@ -169,6 +169,18 @@ check "other addresses cannot sign up (ALLOW_SIGNUP=\"no\" stays closed)" no_mat
 codes=$(for _ in $(seq 1 8); do status -X POST -H 'Content-Type: application/json' -d "{\"email\":\"${EMAIL}\"}" "${ORIGIN}/auth/send-code"; echo; done)
 check "code requests are rate-limited per client" grep -q 429 <<<"${codes}"
 
+# Operator edits before the restart: the GitHub App (key as a root-only PEM file, the rest in
+# env.sh) and PUBLIC_SITE_REDIRECT. A traditional (PKCS#1) key, as GitHub generates them.
+app_exec bash -c 'umask 077 && openssl genrsa -traditional -out /app/data/.secrets/github-app.pem 2048 2>/dev/null'
+docker exec -i "${ID}-app" bash -c 'cat >> /app/data/env.sh' <<'EOF'
+GITHUB_APP_SLUG="smoke-app"
+GITHUB_WEBHOOK_SECRET="smoke-webhook-secret"
+GITHUB_APP_CLIENT_ID="Iv1.smoke"
+GITHUB_APP_CLIENT_SECRET="smoke-client-secret"
+GITHUB_APP_ID="12345"
+PUBLIC_SITE_REDIRECT="https://example.com/home"
+EOF
+
 echo "==> Restart"
 docker restart "${ID}-app" >/dev/null
 if wait_ready; then pass "app restarted"; else fail "app restarted"; docker logs "${ID}-app" 2>&1 | tail -60; exit 1; fi
@@ -176,6 +188,15 @@ check "session survives a restart (stable JWT secret)" bash -c "curl -fs -H 'Aut
 check "doc kept across restart" bash -c "curl -fs -H 'Authorization: Bearer ${token}' -H 'X-Workspace-ID: ${ws}' '${ORIGIN}/api/docs/${doc}' | jq -e '.content | test(\"second|live edit\")'"
 check "collab service back after restart" app_exec curl -fs http://127.0.0.1:8095/health
 check "secrets kept across restart" test "$(app_exec stat -c %U:%a /app/data/.secrets/secrets.env)" = "root:600"
+check "GitHub App key copied unchanged for the backend (app user may read, not write)" bash -c "docker exec ${ID}-app cmp /app/data/.secrets/github-app.pem /run/multica/github-app.pem && [ \"\$(docker exec ${ID}-app stat -c %U:%G:%a /run/multica/github-app.pem)\" = root:cloudron:440 ]"
+check "GitHub connect configured (all six variables, key from the file)" bash -c "curl -fs -H 'Authorization: Bearer ${token}' '${ORIGIN}/api/workspaces/${ws}/github/installations' | jq -e '.configured == true and .repository_browse_configured == true'"
+check "web process does not get the GitHub App key" web_env_clean
+check "collab process does not get the GitHub App key" collab_env_clean
+location() { curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "$@"; }
+check "marketing home redirects logged-out visitors (PUBLIC_SITE_REDIRECT)" test "$(location "${ORIGIN}/")" = "302 https://example.com/home"
+check "marketing subpages redirect too (/pricing, /zh/blog/x)" bash -c "[ \"\$1\" = '302 https://example.com/home' ] && [ \"\$2\" = '302 https://example.com/home' ]" _ "$(location "${ORIGIN}/pricing")" "$(location "${ORIGIN}/zh/blog/x")"
+check "signed-in visitors still reach the app from / (no redirect away)" bash -c "! grep -q example.com <<<\"\$1\"" _ "$(location -b 'multica_logged_in=1; last_workspace_slug=smoke-test' "${ORIGIN}/")"
+check "sign-in page and API not redirected" bash -c "[ \"\$1\" = 200 ] && [ \"\$2\" = 200 ] && [ \"\$3\" != 302 ]" _ "$(status "${ORIGIN}/login")" "$(status "${ORIGIN}/health")" "$(status "${ORIGIN}/pricingx")"
 
 if [[ ${FAILED} -ne 0 ]]; then
     echo "==> SMOKE TEST FAILED"

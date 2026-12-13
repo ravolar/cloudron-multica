@@ -9,6 +9,12 @@ export PORT=8080
 # Both binaries share one startup budget for waiting on the database (upstream contract).
 MULTICA_INTERNAL_DATABASE_STARTUP_STARTED_AT_UNIX="$(date +%s)"
 export MULTICA_INTERNAL_DATABASE_STARTUP_STARTED_AT_UNIX
+# GitHub App private key, copied by start.sh from /app/data/.secrets/github-app.pem (a multi-line
+# PEM block, which env.sh cannot hold). Only this process gets it.
+if [[ -f /run/multica/github-app.pem ]]; then
+    GITHUB_APP_PRIVATE_KEY="$(cat /run/multica/github-app.pem)"
+    export GITHUB_APP_PRIVATE_KEY
+fi
 
 echo "Running database migrations..."
 ./migrate up

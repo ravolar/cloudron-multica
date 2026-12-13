@@ -130,6 +130,24 @@ additionally makes issue descriptions live-editable. Other upstream `FF_*` flags
 can be set the same way. `ACCESS_ALLOWED_EMAILS` (exact addresses or `*@domain`) limits who may
 sign in or use the API at all, including existing members, invited users and their tokens.
 
+**GitHub App** (Settings → Code → Connect GitHub, pull request mirroring). Connect needs all six
+GitHub variables of upstream's [GitHub integration guide](https://github.com/multica-ai/multica/blob/main/apps/docs/content/docs/github-integration.mdx).
+Five go in `env.sh`: `GITHUB_APP_SLUG`, `GITHUB_WEBHOOK_SECRET`, `GITHUB_APP_CLIENT_ID`,
+`GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_ID`. The private key is a multi-line PEM block, which
+`env.sh` cannot hold: upload the `.pem` file from the App's **Private keys** to
+`/app/data/.secrets/github-app.pem` and make it root-only from the web terminal
+(`chown root:root /app/data/.secrets/github-app.pem && chmod 600 /app/data/.secrets/github-app.pem`),
+then restart. The app does not start if the file is not root-owned with mode 600 (or 400) or is not
+an unencrypted RSA key; only the backend process gets the key. In the App's settings, set the
+Callback URL to `https://<app domain>/api/github/setup` with **Request user authorization (OAuth)
+during installation** on, and the Webhook URL to `https://<app domain>/api/webhooks/github`.
+
+**Marketing pages.** Multica's web app includes its own website (`/`, `/pricing`, `/blog`, …).
+`PUBLIC_SITE_REDIRECT="https://example.com"` (or a path such as `"/login"`) sends logged-out
+visitors of those pages there; signed-in users opening `/` still land in their workspace, and
+sign-in, invitations and the app itself are unaffected. The list of pages is read from the web app
+at build time.
+
 **Self-hosted Forgejo / Gitea / GitLab** is off by default. `MULTICA_VCS_INTEGRATION_ENABLED="true"`
 turns it on; its encryption key is already generated. When on, a workspace owner or admin enters
 the address of their Git server and the Multica server sends requests to it. Upstream does not
