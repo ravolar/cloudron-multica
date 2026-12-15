@@ -69,3 +69,6 @@
 
 [0.1.23]
 * GitHub App private key from /app/data/.secrets/github-app.pem; optional PUBLIC_SITE_REDIRECT for the marketing pages (#3)
+
+[0.1.24]
+* Update Multica to 0.15.1 (https://github.com/multica-ai/multica/releases/tag/v0.15.1)
