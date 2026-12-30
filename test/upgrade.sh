@@ -137,7 +137,8 @@ docker volume rm "${ID}-next" >/dev/null
 start_app "${NEW_IMAGE}"
 if wait_ready; then pass "new version started on the old data"; else fail "new version started on the old data"; docker logs "${ID}-app" 2>&1 | tail -40; exit 1; fi
 
-check "migrations ran without errors" bash -c "! docker logs ${ID}-app 2>&1 | grep -qiE 'migration.*(failed|error)'"
+# Info lines are left out: they name migrations, and a name can contain "failed" (1063_webhook_delivery_failed_dedupe_idx).
+check "migrations ran without errors" bash -c "! docker logs ${ID}-app 2>&1 | grep -vE '^[0-9:.]+ (DBG|INF) ' | grep -qiE 'migration.*(failed|error)'"
 check "secrets and settings unchanged" test "$(secrets_sum)" = "${before_secrets}"
 check "every secret present once after the update" app_exec sh -c 'for k in JWT_SECRET MULTICA_VCS_SECRET_KEY MULTICA_PLUGIN_SECRET_KEY; do [ "$(grep -c "^$k=" /app/data/.secrets/secrets.env)" = 1 ] || exit 1; done' 
 check "session from before the update still valid" bash -c "curl -fs -H 'Authorization: Bearer ${token}' '${ORIGIN}/api/me' | jq -e --arg e '${EMAIL}' '.email == \$e'"
